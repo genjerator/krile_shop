@@ -1,0 +1,88 @@
+name: Run Tests
+
+on:
+  push:
+    branches-ignore:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+
+jobs:
+  test:
+    name: Test Application
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: bagisto_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=3
+
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=3
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, pdo_mysql, gd, intl, zip, calendar
+          coverage: none
+
+      - name: Install Composer dependencies
+        working-directory: ./src
+        run: |
+          if [ -f "composer.json" ]; then
+            composer install --prefer-dist --no-progress --no-interaction
+          else
+            echo "No composer.json found, skipping..."
+          fi
+
+      - name: Prepare Laravel Application
+        working-directory: ./src
+        run: |
+          if [ -f "artisan" ]; then
+            cp .env.example .env
+            php artisan key:generate
+            php artisan config:clear
+            php artisan cache:clear
+          fi
+
+      - name: Run tests
+        working-directory: ./src
+        run: |
+          if [ -f "vendor/bin/phpunit" ]; then
+            vendor/bin/phpunit
+          else
+            echo "No tests found, skipping..."
+          fi
+
+      - name: Code Quality Check
+        working-directory: ./src
+        run: |
+          if [ -f "vendor/bin/phpstan" ]; then
+            vendor/bin/phpstan analyse
+          else
+            echo "PHPStan not installed, skipping..."
+          fi

@@ -1,0 +1,10 @@
+/src
+src/.env
+.env
+.DS_Store
+mysql_data/
+redis_data/
+*.bak
+docker/nginx/default.prod.conf.bak
+backups/
+deployment.log

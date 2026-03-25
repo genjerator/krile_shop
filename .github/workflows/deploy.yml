@@ -1,0 +1,74 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:  # Allow manual triggering
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.8.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Add server to known hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Deploy to server
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          PROJECT_DIR: ${{ secrets.PROJECT_DIR }}
+        run: |
+          ssh $SERVER_USER@$SERVER_HOST << 'ENDSSH'
+            set -e
+            cd ${{ secrets.PROJECT_DIR }}
+
+            echo "🚀 Starting deployment..."
+
+            # Pull latest changes
+            git fetch origin
+            git pull origin $(git rev-parse --abbrev-ref HEAD)
+
+            # Run deployment script
+            chmod +x deploy.sh
+            ./deploy.sh
+
+            echo "✅ Deployment completed!"
+          ENDSSH
+
+      - name: Verify deployment
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          echo "🔍 Verifying deployment..."
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" $APP_URL)
+          if [ "$HTTP_CODE" == "200" ] || [ "$HTTP_CODE" == "302" ]; then
+            echo "✅ Deployment verification successful (HTTP $HTTP_CODE)"
+          else
+            echo "❌ Deployment verification failed (HTTP $HTTP_CODE)"
+            exit 1
+          fi
+
+      - name: Notify on success
+        if: success()
+        run: |
+          echo "🎉 Deployment successful!"
+          echo "Application URL: ${{ secrets.APP_URL }}"
+
+      - name: Notify on failure
+        if: failure()
+        run: |
+          echo "❌ Deployment failed! Check the logs above."
