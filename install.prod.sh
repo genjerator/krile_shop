@@ -20,7 +20,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 # Wait for MySQL to be ready
 echo "⏳ Waiting for MySQL to be ready..."
-sleep 20
+sleep 3
 
 # Generate application key
 echo "🔑 Generating application key..."
