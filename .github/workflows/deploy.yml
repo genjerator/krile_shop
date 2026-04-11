@@ -2,73 +2,52 @@ name: Deploy to Production
 
 on:
   push:
-    branches:
-      - main
-      - master
-  workflow_dispatch:  # Allow manual triggering
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
   deploy:
-    name: Deploy to VPS
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.8.0
+      - name: Deploy to Server
+        uses: appleboy/ssh-action@master
         with:
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
-
-      - name: Add server to known hosts
-        run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
-
-      - name: Deploy to server
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          PROJECT_DIR: ${{ secrets.PROJECT_DIR }}
-        run: |
-          ssh $SERVER_USER@$SERVER_HOST << 'ENDSSH'
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
             set -e
             cd ${{ secrets.PROJECT_DIR }}
 
-            echo "🚀 Starting deployment..."
+            echo "── Pulling latest code ──"
+            git pull origin main
 
-            # Pull latest changes
-            git fetch origin
-            git pull origin $(git rev-parse --abbrev-ref HEAD)
+            echo "── Backing up database ──"
+            mkdir -p backups
+            export $(grep -v '^#' .env | xargs)
+            docker compose -f docker-compose.prod.yml exec -T mysql mysqldump \
+              -u "$DB_USERNAME" -p"$DB_PASSWORD" "$DB_DATABASE" \
+              > backups/db_$(date +%Y%m%d_%H%M%S).sql
 
-            # Run deployment script
-            chmod +x deploy.sh
-            ./deploy.sh
+            echo "── Building images ──"
+            docker compose -f docker-compose.prod.yml build
 
-            echo "✅ Deployment completed!"
-          ENDSSH
+            echo "── Running migrations ──"
+            docker compose -f docker-compose.prod.yml run --rm app php artisan migrate --force
 
-      - name: Verify deployment
-        env:
-          APP_URL: ${{ secrets.APP_URL }}
-        run: |
-          echo "🔍 Verifying deployment..."
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" $APP_URL)
-          if [ "$HTTP_CODE" == "200" ] || [ "$HTTP_CODE" == "302" ]; then
-            echo "✅ Deployment verification successful (HTTP $HTTP_CODE)"
-          else
-            echo "❌ Deployment verification failed (HTTP $HTTP_CODE)"
-            exit 1
-          fi
+            echo "── Restarting services ──"
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
 
-      - name: Notify on success
-        if: success()
-        run: |
-          echo "🎉 Deployment successful!"
-          echo "Application URL: ${{ secrets.APP_URL }}"
+            echo "── Clearing caches ──"
+            docker compose -f docker-compose.prod.yml exec app php artisan optimize:clear
 
-      - name: Notify on failure
-        if: failure()
-        run: |
-          echo "❌ Deployment failed! Check the logs above."
+            echo "── Rebuilding caches ──"
+            docker compose -f docker-compose.prod.yml exec app php artisan config:cache
+            docker compose -f docker-compose.prod.yml exec app php artisan route:cache
+            docker compose -f docker-compose.prod.yml exec app php artisan view:cache
+
+            echo "── Cleaning up ──"
+            docker image prune -f
+            find backups -name "db_*.sql" -mtime +7 -delete 2>/dev/null || true
+
+            echo "✓ Deploy complete"
