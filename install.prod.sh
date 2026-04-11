@@ -22,52 +22,19 @@ docker compose -f docker-compose.prod.yml up -d --build
 echo "⏳ Waiting for MySQL to be ready..."
 sleep 20
 
-# Check if Bagisto is already installed
-if [ -f "src/artisan" ]; then
-    echo "✅ Bagisto already installed, skipping composer installation"
-else
-    # Install Bagisto via Composer
-    echo "📥 Installing Bagisto..."
-    docker compose -f docker-compose.prod.yml exec -u www-data php composer create-project bagisto/bagisto .
-
-    # Copy environment file
-    echo "⚙️  Setting up environment..."
-    docker compose -f docker-compose.prod.yml exec -u www-data php cp .env.example .env
-fi
-
-# Update .env file with correct database credentials from our .env file
-echo "🔧 Configuring Bagisto environment..."
-docker compose -f docker-compose.prod.yml exec php sed -i 's/DB_HOST=127.0.0.1/DB_HOST=mysql/' .env
-docker compose -f docker-compose.prod.yml exec php sed -i "s/DB_DATABASE=bagisto/DB_DATABASE=${DB_DATABASE}/" .env
-docker compose -f docker-compose.prod.yml exec php sed -i "s/DB_USERNAME=root/DB_USERNAME=${DB_USERNAME}/" .env
-docker compose -f docker-compose.prod.yml exec php sed -i "s/DB_PASSWORD=/DB_PASSWORD=${DB_PASSWORD}/" .env
-docker compose -f docker-compose.prod.yml exec php sed -i 's/REDIS_HOST=127.0.0.1/REDIS_HOST=redis/' .env
-docker compose -f docker-compose.prod.yml exec php sed -i "s/REDIS_PASSWORD=null/REDIS_PASSWORD=${REDIS_PASSWORD}/" .env
-docker compose -f docker-compose.prod.yml exec php sed -i "s|APP_URL=http://localhost|APP_URL=https://${DOMAIN_NAME}|" .env
-docker compose -f docker-compose.prod.yml exec php sed -i 's/APP_ENV=local/APP_ENV=production/' .env
-docker compose -f docker-compose.prod.yml exec php sed -i 's/APP_DEBUG=true/APP_DEBUG=false/' .env
-
 # Generate application key
 echo "🔑 Generating application key..."
-docker compose -f docker-compose.prod.yml exec -u www-data php php artisan key:generate
+docker compose -f docker-compose.prod.yml exec -u www-data app php artisan key:generate
 
 # Run Bagisto installer
 echo "🎨 Running Bagisto installation..."
-docker compose -f docker-compose.prod.yml exec -u www-data php php artisan bagisto:install
-
-# Set proper permissions
-echo "🔒 Setting permissions..."
-docker compose -f docker-compose.prod.yml exec php chown -R www-data:www-data /var/www/html
-docker compose -f docker-compose.prod.yml exec php chmod -R 755 /var/www/html/storage
-docker compose -f docker-compose.prod.yml exec php chmod -R 755 /var/www/html/bootstrap/cache
-docker compose -f docker-compose.prod.yml exec php chmod -R 755 /var/www/html/public
+docker compose -f docker-compose.prod.yml exec -u www-data app php artisan bagisto:install
 
 # Optimize for production
 echo "⚡ Optimizing for production..."
-docker compose -f docker-compose.prod.yml exec -u www-data php php artisan config:cache
-docker compose -f docker-compose.prod.yml exec -u www-data php php artisan route:cache
-docker compose -f docker-compose.prod.yml exec -u www-data php php artisan view:cache
-docker compose -f docker-compose.prod.yml exec -u www-data php composer dump-autoload --optimize
+docker compose -f docker-compose.prod.yml exec -u www-data app php artisan config:cache
+docker compose -f docker-compose.prod.yml exec -u www-data app php artisan route:cache
+docker compose -f docker-compose.prod.yml exec -u www-data app php artisan view:cache
 
 echo ""
 echo "✅ Production installation complete!"
