@@ -1,53 +1,58 @@
-FROM php:8.3-fpm
+# Stage 1: Install PHP dependencies
+FROM php:8.3-cli AS composer
 
-# Install system dependencies
 RUN apt-get update && apt-get install -y \
-    git \
-    curl \
-    libpng-dev \
-    libonig-dev \
-    libxml2-dev \
-    libzip-dev \
-    zip \
-    unzip \
-    libfreetype6-dev \
-    libjpeg62-turbo-dev \
-    libwebp-dev \
-    libxpm-dev \
+    unzip curl git \
+    libpng-dev libonig-dev libxml2-dev libzip-dev \
+    libfreetype6-dev libjpeg62-turbo-dev libwebp-dev \
     libicu-dev \
-    && rm -rf /var/lib/apt/lists/*
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-ext-install intl zip gd \
+    && curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
 
-# Install PHP extensions
-RUN docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
-    && docker-php-ext-configure calendar \
-    && docker-php-ext-install -j$(nproc) \
-    pdo_mysql \
-    mbstring \
-    exif \
-    pcntl \
-    bcmath \
-    gd \
-    intl \
-    zip \
-    calendar \
-    opcache
+WORKDIR /app
+COPY src/composer.json src/composer.lock ./
+RUN composer install \
+    --no-dev \
+    --optimize-autoloader \
+    --no-interaction \
+    --prefer-dist
 
-# Install Composer
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+# Stage 2: Production runtime
+FROM php:8.3-fpm-alpine
 
-# Copy production PHP configuration
-COPY docker/php/php.prod.ini /usr/local/etc/php/conf.d/custom.ini
-COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+RUN apk add --no-cache \
+    nginx supervisor \
+    libpng libjpeg-turbo freetype libwebp \
+    libzip icu-libs libxml2 oniguruma \
+    && apk add --no-cache --virtual .build-deps \
+    libpng-dev libjpeg-turbo-dev freetype-dev libwebp-dev \
+    libzip-dev icu-dev libxml2-dev oniguruma-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-ext-install \
+    pdo_mysql mbstring exif pcntl bcmath gd intl zip opcache \
+    && apk del .build-deps
 
-# Set working directory
 WORKDIR /var/www/html
 
-# Set permissions
-RUN chown -R www-data:www-data /var/www/html
+# Copy application code
+COPY src/ .
 
-USER www-data
+# Copy vendor from composer stage
+COPY --from=composer /app/vendor vendor
 
-# Expose port 9000 for PHP-FPM
-EXPOSE 9000
+# Configs
+COPY docker/php/php.prod.ini /usr/local/etc/php/conf.d/custom.ini
+COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY docker/nginx/nginx.prod.conf /etc/nginx/http.d/default.conf
+COPY docker/supervisor/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 
-CMD ["php-fpm"]
+# Permissions
+RUN rm -rf bootstrap/cache/*.php \
+    && mkdir -p /var/log/supervisor storage/logs storage/public \
+    && chown -R www-data:www-data storage bootstrap/cache \
+    && ln -sf /var/www/html/storage/public /var/www/html/public/storage
+
+EXPOSE 80
+
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
