@@ -14,7 +14,7 @@ WORKDIR /app
 COPY src/composer.json src/composer.lock ./
 RUN composer install \
     --no-dev \
-    --optimize-autoloader \
+    --no-scripts \
     --no-interaction \
     --prefer-dist
 
