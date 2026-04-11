@@ -52,8 +52,6 @@ services:
       - ./docker/mysql/my.cnf:/etc/mysql/conf.d/custom.cnf:ro
     networks:
       - bagisto
-    command: --default-authentication-plugin=mysql_native_password --max_connections=200
-
   redis:
     image: redis:alpine
     container_name: bagisto_redis
