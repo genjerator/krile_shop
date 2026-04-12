@@ -28,6 +28,17 @@ $COMPOSE run --rm app php artisan migrate --force
 echo "── Restarting services ──"
 $COMPOSE up -d --remove-orphans
 
+echo "── Fixing storage permissions ──"
+$COMPOSE exec app bash -c "
+  mkdir -p storage/framework/cache/data \
+           storage/framework/sessions \
+           storage/framework/views \
+           storage/logs \
+           storage/app/public && \
+  chmod -R 775 storage bootstrap/cache && \
+  chown -R www-data:www-data storage bootstrap/cache
+"
+
 echo "── Clearing caches ──"
 $COMPOSE exec app php artisan optimize:clear
 
