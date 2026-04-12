@@ -54,7 +54,8 @@ COPY docker/supervisor/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 RUN rm -rf bootstrap/cache/*.php \
     && mkdir -p /var/log/supervisor storage/logs storage/public \
     && chown -R www-data:www-data storage bootstrap/cache \
-    && ln -sf /var/www/html/storage/public /var/www/html/public/storage
+    && chmod -R 755 storage \
+    && ln -sf /var/www/html/storage/app /var/www/html/public/storage
 
 EXPOSE 80
 
