@@ -315,9 +315,9 @@ return [
 
                 'game-container' => [
                     'content' => [
-                        'sub-title-1' => 'Our Collections',
+                        /* 'sub-title-1' => 'Our Collections',
                         'sub-title-2' => 'Our Collections',
-                        'title' => 'The game with our new additions!',
+                        'title' => 'The game with our new additions!', */
                     ],
 
                     'name' => 'Game Container',
